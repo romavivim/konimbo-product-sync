@@ -1,0 +1,21 @@
+{
+  "name": "konimbo-product-sync",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "16.2.10",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "xlsx": "0.18.5"
+  },
+  "devDependencies": {
+    "eslint": "10.6.0",
+    "eslint-config-next": "16.2.10"
+  }
+}
