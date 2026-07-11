@@ -543,8 +543,9 @@ function overlayImport(row, sourceRows, customerRows, columns) {
     if (columns.includes(field) && cleanCell(source[field])) output[field] = cleanCell(source[field]);
   });
   if (row.action === "create" && columns.includes("code")) output.code = cleanCell(source.code);
+  if (row.action === "create" && columns.includes("title")) output.title = cleanCell(source.title);
   if (!row.update_price && columns.includes("price")) output.price = row.action === "update" ? cleanCell(customer.price) : "";
-  if (!row.update_title && columns.includes("title")) output.title = row.action === "update" ? cleanCell(customer.title) : "";
+  if (row.action === "update" && !row.update_title && columns.includes("title")) output.title = cleanCell(customer.title);
   if (!row.update_content) {
     ["desc", "content", "features", "model_title", "product_spec", "product_brand", "product_brand_he", "store_category_title_he", "store_category_position"].forEach((field) => {
       if (columns.includes(field)) output[field] = row.action === "update" ? cleanCell(customer[field]) : "";
@@ -616,7 +617,7 @@ export default function Home() {
   function applyAllTitleUpdates(enabled) {
     setAnalysis((current) => ({
       ...current,
-      rows: current.rows.map((row) => (row.action === "skip" ? row : { ...row, update_title: enabled }))
+      rows: current.rows.map((row) => (row.action === "update" ? { ...row, update_title: enabled } : { ...row, update_title: true }))
     }));
   }
 
@@ -689,7 +690,7 @@ export default function Home() {
           <section className="bulk-actions">
             <div>
               <strong>עדכון שם מוצר</strong>
-              <span>אפשר לכבות או להפעיל את עדכון השם לכל השורות, ועדיין לשנות פרטנית בכל מוצר.</span>
+              <span>הכיבוי הגורף חל רק על מוצרים קיימים. מוצרים חדשים תמיד יקבלו שם מוצר.</span>
             </div>
             <div className="bulk-buttons">
               <button type="button" onClick={() => applyAllTitleUpdates(false)}>
@@ -770,7 +771,13 @@ export default function Home() {
                                 <input type="checkbox" checked={row.update_price} onChange={(event) => updateRow(row.row_id, { update_price: event.target.checked })} /> עדכון מחיר
                               </label>
                               <label>
-                                <input type="checkbox" checked={row.update_title} onChange={(event) => updateRow(row.row_id, { update_title: event.target.checked })} /> עדכון שם מוצר
+                                <input
+                                  type="checkbox"
+                                  checked={row.action === "create" ? true : row.update_title}
+                                  disabled={row.action === "create"}
+                                  onChange={(event) => updateRow(row.row_id, { update_title: event.target.checked })}
+                                />{" "}
+                                עדכון שם מוצר
                               </label>
                               <label>
                                 <input type="checkbox" checked={row.update_content} onChange={(event) => updateRow(row.row_id, { update_content: event.target.checked })} /> עדכון תוכן
