@@ -172,8 +172,12 @@ function parseWorkbook(buffer, fileName) {
   addAttempt("Excel binary", () => XLSX.read(buffer, { type: "array" }));
 
   if (lowerName.endsWith(".csv") || lowerName.endsWith(".txt") || lowerName.endsWith(".xls")) {
-    addAttempt("UTF-8 text", () => XLSX.read(new TextDecoder("utf-8").decode(buffer), { type: "string" }));
-    addAttempt("Windows Hebrew text", () => XLSX.read(new TextDecoder("windows-1255").decode(buffer), { type: "string" }));
+    const utf8Text = new TextDecoder("utf-8").decode(buffer);
+    const hebrewText = new TextDecoder("windows-1255").decode(buffer);
+    addAttempt("Konimbo XML/HTML table UTF-8", () => workbookFromTextTable(utf8Text));
+    addAttempt("Konimbo XML/HTML table Windows Hebrew", () => workbookFromTextTable(hebrewText));
+    addAttempt("UTF-8 text", () => XLSX.read(sanitizeCdata(utf8Text), { type: "string" }));
+    addAttempt("Windows Hebrew text", () => XLSX.read(sanitizeCdata(hebrewText), { type: "string" }));
   }
 
   const errors = [];
@@ -184,6 +188,7 @@ function parseWorkbook(buffer, fileName) {
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
       if (!rows.length) throw new Error("הגיליון הראשון ריק.");
+      if (!hasUsableKonimboColumns(rows)) throw new Error("הקובץ נקרא חלקית אבל לא נמצאו עמודות קונימבו בסיסיות כמו title/code/id.");
       return { rows, columns: Object.keys(rows[0]) };
     } catch (error) {
       errors.push(`${attempt.label}: ${errorMessage(error)}`);
@@ -191,6 +196,81 @@ function parseWorkbook(buffer, fileName) {
   }
 
   throw new Error(`לא הצלחתי לקרוא את "${fileName}". ודא שזה קובץ XLS/XLSX/CSV תקין שירד מקונימבו. פירוט: ${errors.join(" | ")}`);
+}
+
+function hasUsableKonimboColumns(rows) {
+  const columns = Object.keys(rows[0] || {}).map((column) => column.trim().toLowerCase());
+  const hasTitle = columns.includes("title");
+  const hasCode = columns.includes("code");
+  const hasId = columns.includes("id");
+  if (!hasTitle || (!hasCode && !hasId)) return false;
+  return rows.some((row) => cleanCell(row.title) && (cleanCell(row.code) || cleanCell(row.id)));
+}
+
+function sanitizeCdata(text) {
+  return text
+    .replace(/<!\[cdata\[(.*?)\]\]>/gis, "$1")
+    .replace(/<!\[CDATA\[(.*?)\]\]>/gs, "$1");
+}
+
+function workbookFromTextTable(text) {
+  const rows = rowsFromXmlSpreadsheet(text) || rowsFromHtmlTable(text);
+  if (!rows?.length) throw new Error("לא נמצאה טבלה בתוך קובץ הטקסט/HTML.");
+  const sheet = XLSX.utils.json_to_sheet(rows);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, "Sheet1");
+  return workbook;
+}
+
+function rowsFromXmlSpreadsheet(text) {
+  if (!/<Workbook|<Worksheet|<Table|<Row|<Cell|<Data/i.test(text)) return null;
+  const cleanText = sanitizeCdata(text);
+  const parser = new DOMParser();
+  const xml = parser.parseFromString(cleanText, "text/xml");
+  if (xml.querySelector("parsererror")) return null;
+  const rowNodes = [...xml.getElementsByTagName("Row")];
+  if (!rowNodes.length) return null;
+  const matrix = rowNodes
+    .map((rowNode) => {
+      const values = [];
+      for (const cell of rowNode.getElementsByTagName("Cell")) {
+        const indexAttr = cell.getAttribute("ss:Index") || cell.getAttribute("Index");
+        if (indexAttr) {
+          const targetIndex = Number(indexAttr) - 1;
+          while (values.length < targetIndex) values.push("");
+        }
+        const data = cell.getElementsByTagName("Data")[0];
+        values.push(cleanCell(data?.textContent || cell.textContent || ""));
+      }
+      return values;
+    })
+    .filter((row) => row.some(Boolean));
+  return objectsFromMatrix(matrix);
+}
+
+function rowsFromHtmlTable(text) {
+  if (!/<table|<tr|<td|<th/i.test(text)) return null;
+  const cleanText = sanitizeCdata(text);
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(cleanText, "text/html");
+  const table = doc.querySelector("table");
+  if (!table) return null;
+  const matrix = [...table.querySelectorAll("tr")]
+    .map((row) => [...row.querySelectorAll("th,td")].map((cell) => cleanCell(cell.textContent)))
+    .filter((row) => row.some(Boolean));
+  return objectsFromMatrix(matrix);
+}
+
+function objectsFromMatrix(matrix) {
+  if (!matrix?.length) return null;
+  const headerIndex = matrix.findIndex((row) => row.filter(Boolean).length >= 2);
+  if (headerIndex < 0) return null;
+  const headers = matrix[headerIndex].map((header, index) => cleanCell(header) || `column_${index + 1}`);
+  const rows = matrix.slice(headerIndex + 1).filter((row) => row.some(Boolean));
+  if (!rows.length) return null;
+  return rows.map((row) =>
+    Object.fromEntries(headers.map((header, index) => [header, cleanCell(row[index])]))
+  );
 }
 
 function readWorkbook(file) {
