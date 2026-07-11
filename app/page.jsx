@@ -156,7 +156,8 @@ function readWorkbook(file) {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const workbook = XLSX.read(reader.result, { type: "array" });
+        const isCsv = file.name.toLowerCase().endsWith(".csv");
+        const workbook = XLSX.read(reader.result, { type: isCsv ? "string" : "array" });
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
         resolve({ rows, columns: rows.length ? Object.keys(rows[0]) : CUSTOMER_COLUMNS_FALLBACK });
@@ -165,7 +166,11 @@ function readWorkbook(file) {
       }
     };
     reader.onerror = reject;
-    reader.readAsArrayBuffer(file);
+    if (file.name.toLowerCase().endsWith(".csv")) {
+      reader.readAsText(file, "utf-8");
+    } else {
+      reader.readAsArrayBuffer(file);
+    }
   });
 }
 
@@ -523,23 +528,23 @@ export default function Home() {
       <section className="topbar">
         <div>
           <h1>יישור מוצרי קונימבו</h1>
-          <p>התאמת מוצרים, קטגוריות ויצוא קובץ יבוא. הקבצים מעובדים בדפדפן ולא נשלחים לשרת.</p>
+          <p>התאמת מוצרים, קטגוריות ויצוא קובץ יבוא. אפשר להעלות ישירות קובצי XLS מקונימבו, XLSX או CSV.</p>
         </div>
         <button className="primary" disabled={!analysis} onClick={exportWorkbook}>
           יצוא קובץ קונימבו
         </button>
       </section>
 
-      <section className="notice">גרסת אתר לפריסה ב־Vercel: העלאת הקבצים, הניתוח והיצוא מתבצעים מקומית בדפדפן המשתמש.</section>
+      <section className="notice">אין צורך להמיר ידנית ל־CSV. העלאת הקבצים, הניתוח והיצוא מתבצעים מקומית בדפדפן המשתמש, והקבצים לא נשלחים לשרת.</section>
 
       <section className="upload-panel">
         <label>
           <span>קובץ המוצרים שלכם</span>
-          <input type="file" accept=".xlsx,.xls" onChange={(event) => setSourceFile(event.target.files?.[0] || null)} />
+          <input type="file" accept=".xls,.xlsx,.csv" onChange={(event) => setSourceFile(event.target.files?.[0] || null)} />
         </label>
         <label>
           <span>קובץ המוצרים של הלקוח</span>
-          <input type="file" accept=".xlsx,.xls" onChange={(event) => setCustomerFile(event.target.files?.[0] || null)} />
+          <input type="file" accept=".xls,.xlsx,.csv" onChange={(event) => setCustomerFile(event.target.files?.[0] || null)} />
         </label>
         <button className="analyze" onClick={analyze}>
           בדיקת התאמות
