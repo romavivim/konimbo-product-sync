@@ -501,6 +501,7 @@ function analyzeData(sourceInput, customerInput) {
       customer_title: cleanCell(customerRow.title),
       customer_price: cleanCell(customerRow.price),
       update_price: true,
+      update_title: ["exact_code", "high_confidence", "new_product"].includes(match.match_type),
       update_content: ["exact_code", "high_confidence", "new_product"].includes(match.match_type),
       update_images: ["exact_code", "high_confidence", "new_product"].includes(match.match_type),
       source_category: category.sourceCategory,
@@ -543,8 +544,9 @@ function overlayImport(row, sourceRows, customerRows, columns) {
   });
   if (row.action === "create" && columns.includes("code")) output.code = cleanCell(source.code);
   if (!row.update_price && columns.includes("price")) output.price = row.action === "update" ? cleanCell(customer.price) : "";
+  if (!row.update_title && columns.includes("title")) output.title = row.action === "update" ? cleanCell(customer.title) : "";
   if (!row.update_content) {
-    ["title", "desc", "content", "features", "model_title", "product_spec", "product_brand", "product_brand_he", "store_category_title_he", "store_category_position"].forEach((field) => {
+    ["desc", "content", "features", "model_title", "product_spec", "product_brand", "product_brand_he", "store_category_title_he", "store_category_position"].forEach((field) => {
       if (columns.includes(field)) output[field] = row.action === "update" ? cleanCell(customer[field]) : "";
     });
   }
@@ -608,6 +610,13 @@ export default function Home() {
       rows: current.rows.map((candidate) =>
         candidate.product_family === row.product_family && candidate.action === "create" ? { ...candidate, selected_category: row.selected_category } : candidate
       )
+    }));
+  }
+
+  function applyAllTitleUpdates(enabled) {
+    setAnalysis((current) => ({
+      ...current,
+      rows: current.rows.map((row) => (row.action === "skip" ? row : { ...row, update_title: enabled }))
     }));
   }
 
@@ -677,6 +686,21 @@ export default function Home() {
             ))}
           </section>
 
+          <section className="bulk-actions">
+            <div>
+              <strong>עדכון שם מוצר</strong>
+              <span>אפשר לכבות או להפעיל את עדכון השם לכל השורות, ועדיין לשנות פרטנית בכל מוצר.</span>
+            </div>
+            <div className="bulk-buttons">
+              <button type="button" onClick={() => applyAllTitleUpdates(false)}>
+                כבה עדכון שמות בכל השורות
+              </button>
+              <button type="button" onClick={() => applyAllTitleUpdates(true)}>
+                הפעל עדכון שמות בכל השורות
+              </button>
+            </div>
+          </section>
+
           <section className="workspace">
             <aside className="filters">
               {[
@@ -744,6 +768,9 @@ export default function Home() {
                             <div className="checks">
                               <label>
                                 <input type="checkbox" checked={row.update_price} onChange={(event) => updateRow(row.row_id, { update_price: event.target.checked })} /> עדכון מחיר
+                              </label>
+                              <label>
+                                <input type="checkbox" checked={row.update_title} onChange={(event) => updateRow(row.row_id, { update_title: event.target.checked })} /> עדכון שם מוצר
                               </label>
                               <label>
                                 <input type="checkbox" checked={row.update_content} onChange={(event) => updateRow(row.row_id, { update_content: event.target.checked })} /> עדכון תוכן

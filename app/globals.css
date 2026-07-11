@@ -152,6 +152,36 @@ select {
   font-size: 13px;
 }
 
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.bulk-actions strong,
+.bulk-actions span {
+  display: block;
+}
+
+.bulk-actions span {
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.bulk-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .workspace {
   display: grid;
   grid-template-columns: 190px 1fr;
@@ -333,6 +363,11 @@ select {
 
   .summary {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .bulk-actions {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .filters {
