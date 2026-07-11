@@ -151,26 +151,60 @@ function productFamily(title) {
   return match ? match[0] : "אחר";
 }
 
+function errorMessage(error) {
+  if (!error) return "לא התקבל פירוט שגיאה מהדפדפן.";
+  if (typeof error === "string") return error;
+  if (error.message) return error.message;
+  if (error.target?.error?.message) return error.target.error.message;
+  if (error.type) return `אירוע דפדפן: ${error.type}`;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return "שגיאה לא מזוהה בקריאת הקובץ.";
+  }
+}
+
+function parseWorkbook(buffer, fileName) {
+  const lowerName = fileName.toLowerCase();
+  const attempts = [];
+  const addAttempt = (label, read) => attempts.push({ label, read });
+
+  addAttempt("Excel binary", () => XLSX.read(buffer, { type: "array" }));
+
+  if (lowerName.endsWith(".csv") || lowerName.endsWith(".txt") || lowerName.endsWith(".xls")) {
+    addAttempt("UTF-8 text", () => XLSX.read(new TextDecoder("utf-8").decode(buffer), { type: "string" }));
+    addAttempt("Windows Hebrew text", () => XLSX.read(new TextDecoder("windows-1255").decode(buffer), { type: "string" }));
+  }
+
+  const errors = [];
+  for (const attempt of attempts) {
+    try {
+      const workbook = attempt.read();
+      if (!workbook.SheetNames?.length) throw new Error("לא נמצאו גיליונות בקובץ.");
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
+      if (!rows.length) throw new Error("הגיליון הראשון ריק.");
+      return { rows, columns: Object.keys(rows[0]) };
+    } catch (error) {
+      errors.push(`${attempt.label}: ${errorMessage(error)}`);
+    }
+  }
+
+  throw new Error(`לא הצלחתי לקרוא את "${fileName}". ודא שזה קובץ XLS/XLSX/CSV תקין שירד מקונימבו. פירוט: ${errors.join(" | ")}`);
+}
+
 function readWorkbook(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const isCsv = file.name.toLowerCase().endsWith(".csv");
-        const workbook = XLSX.read(reader.result, { type: isCsv ? "string" : "array" });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
-        resolve({ rows, columns: rows.length ? Object.keys(rows[0]) : CUSTOMER_COLUMNS_FALLBACK });
+        resolve(parseWorkbook(reader.result, file.name));
       } catch (error) {
         reject(error);
       }
     };
-    reader.onerror = reject;
-    if (file.name.toLowerCase().endsWith(".csv")) {
-      reader.readAsText(file, "utf-8");
-    } else {
-      reader.readAsArrayBuffer(file);
-    }
+    reader.onerror = () => reject(reader.error || new Error("הדפדפן לא הצליח לקרוא את הקובץ."));
+    reader.readAsArrayBuffer(file);
   });
 }
 
@@ -477,7 +511,7 @@ export default function Home() {
       setAnalysis(analyzeData(sourceInput, customerInput));
       setStatus("הבדיקה הושלמה. אפשר לסנן, לשנות החלטות ולייצא.");
     } catch (error) {
-      setStatus(`שגיאה בקריאת הקבצים: ${error.message}`);
+      setStatus(`שגיאה בקריאת הקבצים: ${errorMessage(error)}`);
     }
   }
 
