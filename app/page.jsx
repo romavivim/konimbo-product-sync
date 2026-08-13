@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
+import { applyResolvedBrandFields, BRAND_FIELDS, learnCustomerBrandSpellings } from "./brand";
 
 const IMAGE_COLUMNS = Array.from({ length: 12 }, (_, i) => `image${i + 1}_path`);
 const UPDATE_FIELDS = [
@@ -79,7 +80,7 @@ function normalizeTitle(value) {
   });
   return text
     .replaceAll('ס"מ', "סמ")
-    .replace(/[_\-–—()"',/:+]+/g, " ")
+    .replace(/[_\-–\u2014()"',/:+]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -474,6 +475,9 @@ function bestCategory(sourceRow, maps, customerCategories) {
 function analyzeData(sourceInput, customerInput) {
   const source = canonicalizeSource(sourceInput.rows);
   const customer = prepareCustomer(customerInput.rows);
+  const customerBrandSpellings = Object.fromEntries(
+    BRAND_FIELDS.map((field) => [field, learnCustomerBrandSpellings(customer.rows, field)])
+  );
   const matches = classifyMatches(source.rows, customer.rows, customer.codeToCustomer);
   const warnings = [...source.warnings, ...customer.warnings];
   const customerCategories = [...new Set(customerInput.rows.map((row) => cleanCell(row.store_category_title_he)).filter(Boolean))].sort();
@@ -516,6 +520,7 @@ function analyzeData(sourceInput, customerInput) {
     sourceRows: source.rows,
     customerRows: customer.rows,
     customerColumns: customerInput.columns,
+    customerBrandSpellings,
     customerCategories,
     warnings,
     rows,
@@ -531,7 +536,7 @@ function analyzeData(sourceInput, customerInput) {
   };
 }
 
-function overlayImport(row, sourceRows, customerRows, columns) {
+function overlayImport(row, sourceRows, customerRows, columns, customerBrandSpellings) {
   const source = sourceRows[row.sourceIndex];
   const customer = row.action === "update" && row.customerIndex !== null && row.customerIndex !== undefined ? customerRows[row.customerIndex] : {};
   const output = {};
@@ -540,7 +545,17 @@ function overlayImport(row, sourceRows, customerRows, columns) {
   });
   if (row.action === "create") output.id = "";
   UPDATE_FIELDS.forEach((field) => {
+    if (BRAND_FIELDS.includes(field)) return;
     if (columns.includes(field) && cleanCell(source[field])) output[field] = cleanCell(source[field]);
+  });
+  applyResolvedBrandFields({
+    output,
+    source,
+    customer,
+    action: row.action,
+    updateContent: row.update_content,
+    columns,
+    customerBrandSpellings
   });
   if (row.action === "create" && columns.includes("code")) output.code = cleanCell(source.code);
   if (row.action === "create" && columns.includes("title")) output.title = cleanCell(source.title);
@@ -627,7 +642,15 @@ export default function Home() {
     const exportRows = analysis.rows
       .filter((row) => row.action !== "skip")
       .filter((row) => row.action === "create" || (row.action === "update" && row.customerIndex !== null && row.customerIndex !== undefined))
-      .map((row) => overlayImport(row, analysis.sourceRows, analysis.customerRows, columns));
+      .map((row) =>
+        overlayImport(
+          row,
+          analysis.sourceRows,
+          analysis.customerRows,
+          columns,
+          analysis.customerBrandSpellings
+        )
+      );
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(exportRows, { header: columns }), "Konimbo Import");
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analysis.rows), "Review Log");
